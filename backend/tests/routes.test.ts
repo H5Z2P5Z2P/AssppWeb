@@ -6,6 +6,7 @@ import settingsRoutes from "../src/routes/settings.js";
 import installRoutes from "../src/routes/install.js";
 import { getBaseUrl } from "../src/routes/install.js";
 import downloadRoutes from "../src/routes/downloads.js";
+import packageRoutes from "../src/routes/packages.js";
 
 function createApp() {
   const app = express();
@@ -13,6 +14,7 @@ function createApp() {
   app.use("/api", settingsRoutes);
   app.use("/api", installRoutes);
   app.use("/api", downloadRoutes);
+  app.use("/api", packageRoutes);
   return app;
 }
 
@@ -33,6 +35,12 @@ describe("Downloads Route", () => {
 
   it("GET /api/downloads should return empty array initially", async () => {
     const res = await request(app).get("/api/downloads");
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
+  });
+
+  it("GET /api/packages should return an array without accountHashes", async () => {
+    const res = await request(app).get("/api/packages");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
   });

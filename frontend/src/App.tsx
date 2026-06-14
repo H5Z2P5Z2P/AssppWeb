@@ -1,14 +1,14 @@
-import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { useSettingsStore } from "./store/settings";
-
-import Sidebar from "./components/Layout/Sidebar";
-import MobileNav from "./components/Layout/MobileNav";
+import { Route, Routes } from "react-router-dom";
 import MobileHeader from "./components/Layout/MobileHeader";
-import ToastContainer from "./components/common/ToastContainer";
+import MobileNav from "./components/Layout/MobileNav";
+import Sidebar from "./components/Layout/Sidebar";
 import GlobalDownloadNotifier from "./components/common/GlobalDownloadNotifier";
+import ToastContainer from "./components/common/ToastContainer";
 import PasswordGate from "./components/Auth/PasswordGate";
+import { useAccountsStore } from "./store/accounts";
+import { useSettingsStore } from "./store/settings";
 
 const HomePage = lazy(() => import("./components/Welcome/HomePage"));
 const AccountList = lazy(() => import("./components/Account/AccountList"));
@@ -59,34 +59,43 @@ export default function App() {
 
   return (
     <PasswordGate>
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex text-gray-900 dark:text-gray-100 transition-colors duration-200">
-        <ToastContainer />
-        <GlobalDownloadNotifier />
-
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-w-0 safe-top">
-          <MobileHeader />
-          <Suspense fallback={<Loading />}>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/accounts" element={<AccountList />} />
-              <Route path="/accounts/add" element={<AddAccountForm />} />
-              <Route path="/accounts/:email" element={<AccountDetail />} />
-              <Route path="/search" element={<SearchPage />} />
-              <Route path="/search/:appId" element={<ProductDetail />} />
-              <Route
-                path="/search/:appId/versions"
-                element={<VersionHistory />}
-              />
-              <Route path="/downloads" element={<DownloadList />} />
-              <Route path="/downloads/add" element={<AddDownload />} />
-              <Route path="/downloads/:id" element={<PackageDetail />} />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Routes>
-          </Suspense>
-        </main>
-        <MobileNav />
-      </div>
+      <AuthenticatedShell />
     </PasswordGate>
+  );
+}
+
+function AuthenticatedShell() {
+  const loadAccounts = useAccountsStore((s) => s.loadAccounts);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex text-gray-900 dark:text-gray-100 transition-colors duration-200">
+      <ToastContainer />
+      <GlobalDownloadNotifier />
+
+      <Sidebar />
+      <main className="flex-1 flex flex-col min-w-0 safe-top">
+        <MobileHeader />
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/accounts" element={<AccountList />} />
+            <Route path="/accounts/add" element={<AddAccountForm />} />
+            <Route path="/accounts/:email" element={<AccountDetail />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/search/:appId" element={<ProductDetail />} />
+            <Route path="/search/:appId/versions" element={<VersionHistory />} />
+            <Route path="/downloads" element={<DownloadList />} />
+            <Route path="/downloads/add" element={<AddDownload />} />
+            <Route path="/downloads/:id" element={<PackageDetail />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <MobileNav />
+    </div>
   );
 }

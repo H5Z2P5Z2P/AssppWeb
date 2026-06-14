@@ -19,6 +19,30 @@ export interface Software {
   primaryGenreName: string;
 }
 
+export interface Cookie {
+  name: string;
+  value: string;
+  path: string;
+  domain?: string;
+  expiresAt?: number;
+  httpOnly: boolean;
+  secure: boolean;
+}
+
+export interface Account {
+  email: string;
+  password: string;
+  appleId: string;
+  store: string;
+  firstName: string;
+  lastName: string;
+  passwordToken: string;
+  directoryServicesIdentifier: string;
+  cookies: Cookie[];
+  deviceIdentifier: string;
+  pod?: string;
+}
+
 export interface Sinf {
   id: number;
   sinf: string; // base64 encoded

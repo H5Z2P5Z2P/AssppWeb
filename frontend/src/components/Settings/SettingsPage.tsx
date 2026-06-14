@@ -2,7 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import PageContainer from "../Layout/PageContainer";
 import Modal from "../common/Modal";
-import { useAccountsStore } from "../../store/accounts";
+import {
+  deleteLegacyAccountsDatabase,
+  markLegacyAccountsMigrated,
+  useAccountsStore,
+} from "../../store/accounts";
 import { useToastStore } from "../../store/toast";
 import { apiGet } from "../../api/client";
 import { encryptData, decryptData } from "../../utils/crypto";
@@ -30,7 +34,8 @@ const entityTypes = [
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation();
-  const { accounts, addAccount, updateAccount } = useAccountsStore();
+  const { accounts, addAccount, updateAccount, clearAccounts } =
+    useAccountsStore();
   const addToast = useToastStore((s) => s.addToast);
 
   const [country, setCountry] = useState(
@@ -400,10 +405,12 @@ export default function SettingsPage() {
           </div>
 
           <button
-            onClick={() => {
+            onClick={async () => {
               if (!confirm(t("settings.data.confirm"))) return;
+              await clearAccounts();
+              await deleteLegacyAccountsDatabase();
               localStorage.clear();
-              indexedDB.deleteDatabase("asspp-accounts");
+              markLegacyAccountsMigrated();
               addToast(t("settings.data.cleared"), "success");
               setTimeout(() => {
                 window.location.href = "/";

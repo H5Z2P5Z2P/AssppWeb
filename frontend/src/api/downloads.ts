@@ -1,14 +1,8 @@
 import { apiGet, apiPost, apiDelete } from "./client";
 import type { DownloadTask, Software, Sinf } from "../types";
 
-export async function fetchDownloads(
-  accountHashes: string[],
-): Promise<DownloadTask[]> {
-  if (accountHashes.length === 0) return [];
-  const params = new URLSearchParams({
-    accountHashes: accountHashes.join(","),
-  });
-  return apiGet<DownloadTask[]>(`/api/downloads?${params}`);
+export async function fetchDownloads(): Promise<DownloadTask[]> {
+  return apiGet<DownloadTask[]>("/api/downloads");
 }
 
 export async function startDownload(data: {

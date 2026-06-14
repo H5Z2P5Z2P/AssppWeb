@@ -19,22 +19,20 @@ function sanitizeFilename(name: string): string {
     .slice(0, 200);
 }
 
-// List packages filtered by account hashes
+// List packages. accountHashes is optional for legacy filtered clients.
 router.get("/packages", (req: Request, res: Response) => {
   const hashesParam = req.query.accountHashes;
-  if (!hashesParam || typeof hashesParam !== "string") {
-    res.json([]);
-    return;
-  }
-  const hashes = new Set(hashesParam.split(",").filter(Boolean));
-  if (hashes.size === 0) {
-    res.json([]);
-    return;
-  }
+  const hashes =
+    typeof hashesParam === "string"
+      ? new Set(hashesParam.split(",").filter(Boolean))
+      : null;
 
   const packages: Omit<PackageInfo, "filePath">[] = [];
   const completedTasks = getAllTasks().filter(
-    (t) => t.status === "completed" && t.filePath && hashes.has(t.accountHash),
+    (t) =>
+      t.status === "completed" &&
+      t.filePath &&
+      (!hashes || hashes.size === 0 || hashes.has(t.accountHash)),
   );
 
   for (const task of completedTasks) {

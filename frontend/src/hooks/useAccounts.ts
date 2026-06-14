@@ -8,6 +8,7 @@ export function useAccounts() {
     addAccount,
     removeAccount,
     updateAccount,
+    clearAccounts,
   } = useAccountsStore();
 
   function getAccount(email: string) {
@@ -21,6 +22,7 @@ export function useAccounts() {
     addAccount,
     removeAccount,
     updateAccount,
+    clearAccounts,
     getAccount,
   };
 }

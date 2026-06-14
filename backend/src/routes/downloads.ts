@@ -143,11 +143,11 @@ router.post("/downloads", async (req: Request, res: Response) => {
   }
 });
 
-// List downloads filtered by account hashes
+// List downloads. accountHashes is optional for legacy filtered clients.
 router.get("/downloads", (req: Request, res: Response) => {
   const hashesParam = req.query.accountHashes;
   if (!hashesParam || typeof hashesParam !== "string") {
-    res.json([]);
+    res.json(getAllTasks().map(sanitizeTaskForResponse));
     return;
   }
   const hashes = new Set(hashesParam.split(",").filter(Boolean));

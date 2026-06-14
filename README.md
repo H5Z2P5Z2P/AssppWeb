@@ -4,11 +4,11 @@ A web-based tool for acquiring and installing iOS apps outside the App Store. Au
 
 ![preview](./resources/preview.png)
 
-## Zero-Trust Architecture
+## Server-Centric Account Storage
 
-AssppWeb uses a zero-trust design where the server **never sees your Apple credentials**. All Apple API communication happens directly in your browser via WebAssembly (libcurl.js with Mbed TLS 1.3). The server only acts as a blind TCP relay (Wisp protocol) and handles IPA compilation from public CDN downloads.
+AssppWeb stores Apple account records on the server so every browser sees the same accounts after signing in to the system. Apple protocol requests still run from the browser through libcurl.js and Wisp, but saved account credentials, cookies, tokens, DSIDs, device identifiers, and pod routing data are encrypted at rest in `DATA_DIR/account-vault.enc`.
 
-> **⚠️ Important Security Notice:** There are no official Asspp Web instances. Use any public instance at your own risk. While the backend cannot read your encrypted traffic, a malicious host could serve a modified frontend to capture your credentials before encryption. Therefore, **do not blindly trust public instances**. We strongly recommend self-hosting your own instance or using one provided by a trusted partner. Always verify the SSL certificate and ensure you are connecting to a secure, authentic endpoint.
+> **Important Security Notice:** Protect the web UI with `ACCESS_PASSWORD` and run only trusted instances. Account records are encrypted on disk, but the running server can decrypt them for authenticated users, so anyone with system access or valid API access can still read saved account records.
 
 **恳请所有转发项目的博主对自己的受众进行网络安全技术科普。要有哪个不拎清的大头儿子搞出事情来都够我们喝一壶的。**
 
@@ -68,7 +68,7 @@ docker compose up -d
 | Variable                                    | Default         | Description                                                                                 |
 | ------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------- |
 | `PORT`                                      | `8080`          | Server listen port                                                                          |
-| `DATA_DIR`                                  | `./data`        | Directory for storing compiled IPAs                                                         |
+| `DATA_DIR`                                  | `./data`        | Directory for storing server account data and compiled IPAs                                  |
 | `PUBLIC_BASE_URL`                           | _(auto-detect)_ | Public URL for generating install manifests (e.g. `https://asspp.example.com`)              |
 | `UNSAFE_DANGEROUSLY_DISABLE_HTTPS_REDIRECT` | `false`         | Disable HTTPS redirect (see warning below)                                                  |
 | `AUTO_CLEANUP_DAYS`                         | `0`             | Automatically delete cached IPA files older than specified days (0 to disable)              |
@@ -76,6 +76,7 @@ docker compose up -d
 | `MAX_DOWNLOAD_MB`                           | `0`             | Reject downloads exceeding this size in MB to prevent out-of-memory errors (0 to disable)   |
 | `DOWNLOAD_THREADS`                          | `8`             | Number of parallel threads for IPA downloads (1–32)                                         |
 | `ACCESS_PASSWORD`                           | _(none)_        | Require a password to access the web UI and API (empty to disable)                          |
+| `ACCOUNT_VAULT_KEY`                         | _(auto)_        | Encryption secret for `account-vault.enc`; set a stable random value separate from `ACCESS_PASSWORD` |
 
 **Reverse Proxy (Required for Install Apps on iOS)**
 
@@ -91,7 +92,7 @@ asspp.example.com { reverse_proxy 127.0.0.1:8080 }
 
 **⚠️ Make Sure WebSocket Works**
 
-AssppWeb relies on the Wisp protocol over WebSocket (`/wisp/`) for its zero-trust architecture. Ensure your reverse proxy or CDN (e.g., Nginx, Cloudflare) is configured to allow WebSocket connections, otherwise the app will fail to communicate with Apple servers.
+AssppWeb relies on the Wisp protocol over WebSocket (`/wisp/`) for browser-side Apple protocol requests. Ensure your reverse proxy or CDN (e.g., Nginx, Cloudflare) is configured to allow WebSocket connections, otherwise the app will fail to communicate with Apple servers.
 
 </details>
 

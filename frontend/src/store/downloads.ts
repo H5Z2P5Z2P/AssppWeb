@@ -5,8 +5,6 @@ import * as downloadsApi from "../api/downloads";
 interface DownloadsState {
   tasks: DownloadTask[];
   loading: boolean;
-  accountHashes: string[];
-  setAccountHashes: (hashes: string[]) => void;
   fetchTasks: () => Promise<void>;
   startDownload: (data: {
     software: Software;
@@ -24,15 +22,11 @@ let pollInterval: ReturnType<typeof setInterval> | null = null;
 export const useDownloadsStore = create<DownloadsState>((set, get) => ({
   tasks: [],
   loading: false,
-  accountHashes: [],
-
-  setAccountHashes: (hashes) => set({ accountHashes: hashes }),
 
   fetchTasks: async () => {
-    const { accountHashes } = get();
     set({ loading: true });
     try {
-      const tasks = await downloadsApi.fetchDownloads(accountHashes);
+      const tasks = await downloadsApi.fetchDownloads();
       set({ tasks, loading: false });
 
       const hasActive = tasks.some(

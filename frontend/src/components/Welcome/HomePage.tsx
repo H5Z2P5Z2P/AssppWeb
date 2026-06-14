@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PageContainer from "../Layout/PageContainer";
-import { useAccounts } from "../../hooks/useAccounts";
 import { apiGet } from "../../api/client";
-import { accountHash } from "../../utils/account";
+import { useAccounts } from "../../hooks/useAccounts";
 
 interface Stats {
   accounts: number;
@@ -24,24 +23,12 @@ export default function HomePage() {
   useEffect(() => {
     setStats((prev) => ({ ...prev, accounts: accounts.length }));
 
-    if (accounts.length === 0) {
-      setStats((prev) => ({ ...prev, downloads: 0, packages: 0 }));
-      return;
-    }
-
     let cancelled = false;
 
     (async () => {
-      const hashes = await Promise.all(accounts.map((a) => accountHash(a)));
-      if (cancelled) return;
-
-      const params = new URLSearchParams({
-        accountHashes: hashes.join(","),
-      });
-
       const [downloads, packages] = await Promise.all([
-        apiGet<any[]>(`/api/downloads?${params}`).catch(() => []),
-        apiGet<any[]>(`/api/packages?${params}`).catch(() => []),
+        apiGet<any[]>("/api/downloads").catch(() => []),
+        apiGet<any[]>("/api/packages").catch(() => []),
       ]);
 
       if (cancelled) return;

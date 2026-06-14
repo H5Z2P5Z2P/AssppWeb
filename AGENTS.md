@@ -15,15 +15,12 @@
 - `references/ApplePackage/` — Swift reference implementation (source of truth)
 - Multi-stage Docker build (single container serves both)
 
-## Architecture — Zero-Trust
+## Architecture — Server-Centric Account Storage
 
-The server is a blind TCP proxy. It NEVER sees Apple credentials.
+Apple protocol calls still run in the browser, but account records are stored on the server so every browser sees the same accounts after signing in to the system.
 
 ```
 ┌─ Browser (Client) ─────────────────────────────────┐
-│  Credentials (IndexedDB): email, password, cookies, │
-│    passwordToken, DSID, deviceIdentifier, pod       │
-│                                                      │
 │  Apple Protocol (libcurl.js WASM + Mbed TLS 1.3):   │
 │    1. Bag fetch → backend proxy → resolve auth URL   │
 │       (fallback to default auth endpoint if missing)  │
@@ -34,14 +31,19 @@ The server is a blind TCP proxy. It NEVER sees Apple credentials.
 │                                                      │
 │  TLS 1.3 encrypted via Wisp protocol over WebSocket  │
 └──────────────────────┬───────────────────────────────┘
-                       │ Wisp-multiplexed TCP (server cannot read)
-┌─ Server (Wisp Proxy) ┴──────────────────────────────┐
+                       │ Wisp-multiplexed TCP
+┌─ Server ─────────────┴──────────────────────────────┐
+│  Account API: /api/accounts                          │
+│    - Stores encrypted accounts in account-vault.enc  │
+│    - Protected by ACCESS_PASSWORD / X-Access-Token   │
+│    - Shared by all browsers after system login       │
+│                                                      │
 │  Wisp server (@mercuryworkshop/wisp-js) on /wisp/    │
-│  → multiplexed TCP relay (blind tunnel, no decrypt)  │
+│  → multiplexed TCP relay for browser Apple requests  │
 │                                                      │
 │  Bag proxy: GET /api/bag?guid=<id>                   │
 │    - Fetches init.itunes.apple.com/bag.xml via HTTPS │
-│    - Returns public Apple service URLs (no creds)    │
+│    - Returns public Apple service URLs               │
 │                                                      │
 │  After client obtains download info:                 │
 │    Client POSTs: { downloadURL, sinfs, metadata }    │
@@ -55,7 +57,7 @@ The server is a blind TCP proxy. It NEVER sees Apple credentials.
 └──────────────────────────────────────────────────────┘
 ```
 
-**Key invariant**: The server NEVER sees Apple credentials. All Apple TLS terminates at the browser via libcurl.js WASM (Mbed TLS 1.3). The server only receives public CDN URLs and non-secret metadata for IPA compilation. The bag proxy (`/api/bag`) only returns public Apple service URLs — no credentials pass through it.
+**Key invariant**: Account data is server-side state encrypted at rest in `DATA_DIR/account-vault.enc`. The client still performs Apple authentication, purchase, download-info, and version-listing requests through browser libcurl.js, then saves the resulting account record via `/api/accounts`. Do not reintroduce browser-only account storage as the primary data source, and do not store account data as plaintext JSON on disk.
 
 ## Reference Implementation
 
@@ -87,7 +89,7 @@ Device identifiers are **per-account**, not global:
 
 - Generated as 12 random hex chars (6 bytes) at account creation via `generateDeviceId()`
 - Editable during login, immutable after authentication
-- Stored in IndexedDB on the `Account` object as `deviceIdentifier`
+- Stored in the server-side `Account` object as `deviceIdentifier`
 - Passed to all Apple protocol calls (auth, purchase, download, version listing)
 
 ## Pod-Based Host Routing
@@ -121,6 +123,8 @@ The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using No
 - Express + `@mercuryworkshop/wisp-js` for HTTP and Wisp proxy
 - ESM modules (`"type": "module"` in package.json)
 - `tsx` for development, `tsc` for production build
+- Account API stores shared account records encrypted at rest in `DATA_DIR/account-vault.enc`
+- `ACCOUNT_VAULT_KEY` should be a stable random secret distinct from `ACCESS_PASSWORD`; if omitted, the backend falls back to `ACCESS_PASSWORD`, then to a generated local key.
 - SINF injector also handles optional `iTunesMetadata.plist` injection at IPA root
 - Bag proxy for `init.itunes.apple.com`
 
@@ -134,7 +138,7 @@ The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using No
 - React 19, React Router 7, Zustand for state
 - Tailwind CSS 4 for styling
 - Vite for build tooling
-- IndexedDB for credential storage (via `idb`)
+- Server-backed account storage via `/api/accounts`; IndexedDB is only used for one-time legacy account migration
 - `libcurl.js` (WASM) for browser-side TLS 1.3 via Mbed TLS — connects through Wisp protocol
 - `appleRequest()` in `frontend/src/apple/request.ts` wraps `libcurl.fetch` for all Apple API calls and forces HTTP/1.1 (`_libcurl_http_version: 1.1`)
 - Bag endpoint (`frontend/src/apple/bag.ts`) uses backend proxy (`/api/bag`) and falls back to `https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate` when `authenticateAccount` is missing or bag fetch fails
@@ -223,7 +227,7 @@ cd frontend && npx vitest run   # jsdom environment with fake-indexeddb
 ```bash
 cd e2e && pnpm test                            # Local (requires Docker on port 8080)
 docker compose --profile test run --rm playwright  # Docker-based
-bash e2e/docker-test.sh                        # Full: build + test + zero-trust verify
+bash e2e/docker-test.sh                        # Full: build + test + security verify
 ```
 
 E2E tests import from `./fixtures` instead of `@playwright/test`.
@@ -263,7 +267,7 @@ docker compose --profile test run --rm playwright
 
 This runs Playwright inside the official `mcr.microsoft.com/playwright` image, connecting to the app container via Docker internal DNS (`http://asspp:8080`). The `asspp` service has a healthcheck so the test container waits until the app is ready.
 
-The `e2e/docker-test.sh` script automates the full flow: build, test, and verify zero-trust by scanning backend logs for credential leaks.
+The `e2e/docker-test.sh` script automates the full flow: build, test, and security verification.
 
 ## Interface Design System
 
