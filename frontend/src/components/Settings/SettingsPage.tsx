@@ -126,7 +126,7 @@ export default function SettingsPage() {
         let conflictCount = 0;
         let newCount = 0;
         valid.forEach((imported) => {
-          if (accounts.some((a) => a.email === imported.email)) conflictCount++;
+          if (accounts.some((a) => a.email.toLowerCase() === imported.email.toLowerCase())) conflictCount++;
           else newCount++;
         });
 
@@ -152,7 +152,7 @@ export default function SettingsPage() {
 
   const handleResolveConflict = async (overwrite: boolean) => {
     for (const imported of pendingAccounts) {
-      const exists = accounts.some((a) => a.email === imported.email);
+      const exists = accounts.some((a) => a.email.toLowerCase() === imported.email.toLowerCase());
       if (exists) {
         if (overwrite) await updateAccount(imported);
       } else {
@@ -317,14 +317,18 @@ export default function SettingsPage() {
           <button
             onClick={async () => {
               if (!confirm(t('settings.data.confirm'))) return;
-              await clearAccounts();
-              await deleteLegacyAccountsDatabase();
-              localStorage.clear();
-              markLegacyAccountsMigrated();
-              addToast(t('settings.data.cleared'), 'success');
-              setTimeout(() => {
-                window.location.href = '/';
-              }, 1000);
+              try {
+                await clearAccounts();
+                await deleteLegacyAccountsDatabase();
+                localStorage.clear();
+                markLegacyAccountsMigrated();
+                addToast(t('settings.data.cleared'), 'success');
+                setTimeout(() => {
+                  window.location.href = '/';
+                }, 1000);
+              } catch (err) {
+                addToast(err instanceof Error ? err.message : 'Failed to clear server accounts', 'error');
+              }
             }}
             className="min-h-11 w-full min-w-0 whitespace-normal break-words rounded-lg border border-red-300 px-4 py-2 text-center text-sm font-medium text-red-600 transition-colors hover:bg-red-50 sm:w-auto dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/30"
           >

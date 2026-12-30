@@ -10,6 +10,7 @@ services:
       - PORT=8080
       # - DOWNLOAD_THREADS=8
       # - ACCESS_PASSWORD=your_password_here
+      # - ACCOUNT_VAULT_KEY=your_random_secret_here
     restart: unless-stopped
     logging:
       driver: 'json-file'

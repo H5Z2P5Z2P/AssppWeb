@@ -1,16 +1,18 @@
 import { useAccountsStore } from '../store/accounts';
 
 export function useAccounts() {
-  const { accounts, loading, loadAccounts, addAccount, removeAccount, updateAccount, clearAccounts } =
+  const { accounts, loading, error, loadAccounts, addAccount, removeAccount, updateAccount, clearAccounts } =
     useAccountsStore();
 
   function getAccount(email: string) {
-    return accounts.find((a) => a.email === email);
+    const normalized = email.toLowerCase();
+    return accounts.find((a) => a.email.toLowerCase() === normalized);
   }
 
   return {
     accounts,
     loading,
+    error,
     loadAccounts,
     addAccount,
     removeAccount,

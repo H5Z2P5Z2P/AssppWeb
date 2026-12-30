@@ -1,8 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from 'crypto';
+import { promisify } from 'util';
 import { config } from '../config.js';
 import type { Account, Cookie } from '../types/index.js';
+
+const pbkdf2Async = promisify(pbkdf2);
 
 const VAULT_FILE = path.join(config.dataDir, 'account-vault.enc');
 const LEGACY_ACCOUNTS_FILE = path.join(config.dataDir, 'accounts.json');
@@ -21,6 +24,20 @@ interface AccountVaultPayload {
   iv: string;
   tag: string;
   ciphertext: string;
+}
+
+// 内存缓存已解密的账号列表，避免每次请求都重复执行高开销的 PBKDF2 派生
+let cachedAccounts: Account[] | null = null;
+// 串行化初始化与写入操作，防止并发请求覆盖彼此的变更
+let operationQueue: Promise<void> = Promise.resolve();
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = operationQueue.then(operation, operation);
+  operationQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,15 +108,17 @@ function normalizeAccounts(value: unknown): Account[] {
   return sortAccounts(value.map((item) => normalizeAccount(item)));
 }
 
-function getVaultSecret(): string {
+/**
+ * 获取独立于 ACCESS_PASSWORD 的静态存储加密密钥，避免修改访问密码导致账号库无法解密。
+ */
+function getPrimaryVaultSecret(): string {
   const explicitSecret = process.env.ACCOUNT_VAULT_KEY?.trim();
   if (explicitSecret) return explicitSecret;
 
-  if (config.accessPassword) return config.accessPassword;
-
   fs.mkdirSync(config.dataDir, { recursive: true });
   if (fs.existsSync(LOCAL_KEY_FILE)) {
-    return fs.readFileSync(LOCAL_KEY_FILE, 'utf-8').trim();
+    const existing = fs.readFileSync(LOCAL_KEY_FILE, 'utf-8').trim();
+    if (existing) return existing;
   }
 
   const generatedSecret = randomBytes(32).toString('base64url');
@@ -107,11 +126,24 @@ function getVaultSecret(): string {
   return generatedSecret;
 }
 
-function deriveVaultKey(secret: string, salt: Buffer, iterations: number): Buffer {
-  return pbkdf2Sync(secret, salt, iterations, KEY_BYTES, 'sha256');
+async function deriveVaultKey(secret: string, salt: Buffer, iterations: number): Promise<Buffer> {
+  return pbkdf2Async(secret, salt, iterations, KEY_BYTES, 'sha256');
 }
 
-function readEncryptedVault(): Account[] {
+async function decryptVaultPayload(payload: AccountVaultPayload, secret: string): Promise<Account[]> {
+  const salt = Buffer.from(payload.salt, 'base64');
+  const iv = Buffer.from(payload.iv, 'base64');
+  const tag = Buffer.from(payload.tag, 'base64');
+  const ciphertext = Buffer.from(payload.ciphertext, 'base64');
+  const key = await deriveVaultKey(secret, salt, payload.iterations);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  return normalizeAccounts(JSON.parse(decrypted.toString('utf-8')));
+}
+
+async function readEncryptedVault(): Promise<Account[]> {
   if (!fs.existsSync(VAULT_FILE)) return [];
 
   const raw = fs.readFileSync(VAULT_FILE, 'utf-8').trim();
@@ -130,27 +162,35 @@ function readEncryptedVault(): Account[] {
     throw new Error('Unsupported account vault format');
   }
 
-  const salt = Buffer.from(payload.salt, 'base64');
-  const iv = Buffer.from(payload.iv, 'base64');
-  const tag = Buffer.from(payload.tag, 'base64');
-  const ciphertext = Buffer.from(payload.ciphertext, 'base64');
-  const key = deriveVaultKey(getVaultSecret(), salt, payload.iterations);
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-
-  return normalizeAccounts(JSON.parse(decrypted.toString('utf-8')));
+  const primarySecret = getPrimaryVaultSecret();
+  try {
+    return await decryptVaultPayload(payload, primarySecret);
+  } catch (primaryError) {
+    // 兼容旧版本：若未显式配置 ACCOUNT_VAULT_KEY，尝试用 ACCESS_PASSWORD 解密并无缝迁移到独立密钥
+    const hasExplicitKey = Boolean(process.env.ACCOUNT_VAULT_KEY?.trim());
+    if (!hasExplicitKey && config.accessPassword && config.accessPassword !== primarySecret) {
+      try {
+        const accounts = await decryptVaultPayload(payload, config.accessPassword);
+        await writeEncryptedVault(accounts, primarySecret);
+        console.info('[Accounts] Migrated account vault from ACCESS_PASSWORD to independent vault key');
+        return accounts;
+      } catch {
+        // 回退解密也失败时抛出主错误
+      }
+    }
+    throw primaryError;
+  }
 }
 
-function writeEncryptedVault(accounts: Account[]): void {
+async function writeEncryptedVault(accounts: Account[], secret = getPrimaryVaultSecret()): Promise<Account[]> {
   fs.mkdirSync(config.dataDir, { recursive: true });
 
+  const sorted = sortAccounts(accounts);
   const salt = randomBytes(SALT_BYTES);
   const iv = randomBytes(IV_BYTES);
-  const key = deriveVaultKey(getVaultSecret(), salt, PBKDF2_ITERATIONS);
+  const key = await deriveVaultKey(secret, salt, PBKDF2_ITERATIONS);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const plaintext = Buffer.from(JSON.stringify(sortAccounts(accounts)), 'utf-8');
+  const plaintext = Buffer.from(JSON.stringify(sorted), 'utf-8');
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const payload: AccountVaultPayload = {
     version: VAULT_VERSION,
@@ -162,7 +202,7 @@ function writeEncryptedVault(accounts: Account[]): void {
     ciphertext: ciphertext.toString('base64'),
   };
 
-  const tmpFile = `${VAULT_FILE}.${process.pid}.${Date.now()}.tmp`;
+  const tmpFile = `${VAULT_FILE}.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), { mode: 0o600 });
   fs.renameSync(tmpFile, VAULT_FILE);
 
@@ -171,6 +211,8 @@ function writeEncryptedVault(accounts: Account[]): void {
   } catch {
     // Best effort only. Some filesystems used by containers ignore chmod.
   }
+
+  return sorted;
 }
 
 function readLegacyAccountsFile(): Account[] {
@@ -181,14 +223,14 @@ function readLegacyAccountsFile(): Account[] {
   return normalizeAccounts(parsed);
 }
 
-function migrateLegacyPlaintextFile(): Account[] {
+async function migrateLegacyPlaintextFile(): Promise<Account[]> {
   const accounts = readLegacyAccountsFile();
-  writeEncryptedVault(accounts);
+  const sorted = await writeEncryptedVault(accounts);
   fs.unlinkSync(LEGACY_ACCOUNTS_FILE);
-  return accounts;
+  return sorted;
 }
 
-function readAccountsVault(): Account[] {
+async function readAccountsVault(): Promise<Account[]> {
   if (fs.existsSync(VAULT_FILE)) return readEncryptedVault();
   if (fs.existsSync(LEGACY_ACCOUNTS_FILE)) {
     return migrateLegacyPlaintextFile();
@@ -196,33 +238,49 @@ function readAccountsVault(): Account[] {
   return [];
 }
 
-export function listAccounts(): Account[] {
-  return readAccountsVault();
+async function ensureAccountsLoaded(): Promise<Account[]> {
+  if (cachedAccounts === null) {
+    cachedAccounts = await readAccountsVault();
+  }
+  return cachedAccounts;
 }
 
-export function saveAccount(accountInput: unknown): Account {
+export async function listAccounts(): Promise<Account[]> {
+  if (cachedAccounts !== null) {
+    return cachedAccounts.slice();
+  }
+  return enqueue(async () => (await ensureAccountsLoaded()).slice());
+}
+
+export async function saveAccount(accountInput: unknown): Promise<Account> {
   const account = normalizeAccount(accountInput);
-  const accounts = listAccounts();
-  const next = [
-    ...accounts.filter((existing) => existing.email.toLowerCase() !== account.email.toLowerCase()),
-    account,
-  ];
-  writeEncryptedVault(next);
-  return account;
+  return enqueue(async () => {
+    const accounts = await ensureAccountsLoaded();
+    const next = [
+      ...accounts.filter((existing) => existing.email.toLowerCase() !== account.email.toLowerCase()),
+      account,
+    ];
+    cachedAccounts = await writeEncryptedVault(next);
+    return account;
+  });
 }
 
-export function deleteAccount(email: string): boolean {
+export async function deleteAccount(email: string): Promise<boolean> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail) return false;
 
-  const accounts = listAccounts();
-  const next = accounts.filter((account) => account.email.toLowerCase() !== normalizedEmail);
-  if (next.length === accounts.length) return false;
+  return enqueue(async () => {
+    const accounts = await ensureAccountsLoaded();
+    const next = accounts.filter((account) => account.email.toLowerCase() !== normalizedEmail);
+    if (next.length === accounts.length) return false;
 
-  writeEncryptedVault(next);
-  return true;
+    cachedAccounts = await writeEncryptedVault(next);
+    return true;
+  });
 }
 
-export function clearAccounts(): void {
-  writeEncryptedVault([]);
+export async function clearAccounts(): Promise<void> {
+  await enqueue(async () => {
+    cachedAccounts = await writeEncryptedVault([]);
+  });
 }

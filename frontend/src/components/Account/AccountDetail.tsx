@@ -29,7 +29,7 @@ export default function AccountDetail() {
   }, [loadAccounts]);
 
   const decodedEmail = email ? decodeURIComponent(email) : '';
-  const account = accounts.find((a) => a.email === decodedEmail);
+  const account = accounts.find((a) => a.email.toLowerCase() === decodedEmail.toLowerCase());
 
   if (storeLoading) {
     return (

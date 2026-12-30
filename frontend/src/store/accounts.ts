@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { openDB, type IDBPDatabase } from 'idb';
 import * as accountsApi from '../api/accounts';
+import { useToastStore } from './toast';
 import type { Account } from '../types';
 
 const DB_NAME = 'asspp-accounts';
@@ -9,6 +10,8 @@ const MIGRATION_KEY = 'asspp-server-accounts-migrated';
 const LEGACY_DB_DELETED_KEY = 'asspp-legacy-accounts-db-deleted';
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
+// 防止多个页面/组件同时挂载时并发触发重复拉取与重复迁移
+let inFlightLoad: Promise<void> | null = null;
 
 function getDB(): Promise<IDBPDatabase> {
   if (!dbPromise) {
@@ -23,9 +26,23 @@ function getDB(): Promise<IDBPDatabase> {
   return dbPromise;
 }
 
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) {
+    try {
+      const parsed = JSON.parse(err.message) as { error?: unknown };
+      if (typeof parsed.error === 'string' && parsed.error) return parsed.error;
+    } catch {
+      // 响应体不是 JSON 时直接使用原始错误信息
+    }
+    return err.message;
+  }
+  return 'Failed to load accounts';
+}
+
 interface AccountsState {
   accounts: Account[];
   loading: boolean;
+  error: string | null;
   loadAccounts: () => Promise<void>;
   addAccount: (account: Account) => Promise<void>;
   removeAccount: (email: string) => Promise<void>;
@@ -36,22 +53,41 @@ interface AccountsState {
 export const useAccountsStore = create<AccountsState>((set, get) => ({
   accounts: [],
   loading: true,
+  error: null,
 
   loadAccounts: async () => {
-    set({ loading: true });
-    try {
-      let accounts = await accountsApi.fetchAccounts();
-      accounts = await migrateLegacyAccounts(accounts);
-      set({ accounts, loading: false });
-    } catch {
-      set({ loading: false });
-    }
+    if (inFlightLoad) return inFlightLoad;
+
+    const run = (async () => {
+      // 已有缓存账号时静默刷新，避免切换页面闪烁加载状态
+      if (get().accounts.length === 0) {
+        set({ loading: true, error: null });
+      } else {
+        set({ error: null });
+      }
+
+      try {
+        let accounts = await accountsApi.fetchAccounts();
+        accounts = await migrateLegacyAccounts(accounts);
+        set({ accounts, loading: false, error: null });
+      } catch (err) {
+        const message = extractErrorMessage(err);
+        set({ loading: false, error: message });
+        useToastStore.getState().addToast(message, 'error');
+      } finally {
+        inFlightLoad = null;
+      }
+    })();
+
+    inFlightLoad = run;
+    return run;
   },
 
   addAccount: async (account: Account) => {
     const saved = await accountsApi.saveAccount(account);
     set({
       accounts: [...get().accounts.filter((a) => a.email.toLowerCase() !== saved.email.toLowerCase()), saved],
+      error: null,
     });
   },
 
@@ -71,7 +107,7 @@ export const useAccountsStore = create<AccountsState>((set, get) => ({
 
   clearAccounts: async () => {
     await accountsApi.clearAccounts();
-    set({ accounts: [] });
+    set({ accounts: [], error: null });
   },
 }));
 

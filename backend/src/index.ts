@@ -65,6 +65,11 @@ fs.mkdirSync(config.dataDir, { recursive: true });
 server.listen(config.port, () => {
   console.log(`Server listening on port ${config.port}`);
   console.log(`Data directory: ${path.resolve(config.dataDir)}`);
+  if (!config.accessPassword) {
+    console.warn(
+      '[Security] ACCESS_PASSWORD is not set; server-stored Apple accounts are accessible without authentication.',
+    );
+  }
 });
 
 export { app, server };

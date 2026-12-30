@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { createCipheriv, pbkdf2Sync, randomBytes } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -22,11 +23,17 @@ const mockAccount: Account = {
 describe('Accounts Route', () => {
   let dataDir: string;
   let previousDataDir: string | undefined;
+  let previousAccessPassword: string | undefined;
+  let previousVaultKey: string | undefined;
 
   beforeEach(() => {
     previousDataDir = process.env.DATA_DIR;
+    previousAccessPassword = process.env.ACCESS_PASSWORD;
+    previousVaultKey = process.env.ACCOUNT_VAULT_KEY;
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asspp-accounts-test-'));
     process.env.DATA_DIR = dataDir;
+    delete process.env.ACCESS_PASSWORD;
+    delete process.env.ACCOUNT_VAULT_KEY;
     vi.resetModules();
   });
 
@@ -35,6 +42,16 @@ describe('Accounts Route', () => {
       delete process.env.DATA_DIR;
     } else {
       process.env.DATA_DIR = previousDataDir;
+    }
+    if (previousAccessPassword === undefined) {
+      delete process.env.ACCESS_PASSWORD;
+    } else {
+      process.env.ACCESS_PASSWORD = previousAccessPassword;
+    }
+    if (previousVaultKey === undefined) {
+      delete process.env.ACCOUNT_VAULT_KEY;
+    } else {
+      process.env.ACCOUNT_VAULT_KEY = previousVaultKey;
     }
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
@@ -162,5 +179,63 @@ describe('Accounts Route', () => {
     expect(fs.existsSync(plaintextPath)).toBe(false);
     expect(fs.readdirSync(dataDir).some((file) => file.startsWith('accounts.json'))).toBe(false);
     expect(fs.existsSync(path.join(dataDir, 'account-vault.enc'))).toBe(true);
+  });
+
+  it('keeps vault readable after ACCESS_PASSWORD changes when ACCOUNT_VAULT_KEY is unset', async () => {
+    process.env.ACCESS_PASSWORD = 'initial-password';
+    const app = await createApp();
+
+    const saveRes = await request(app).post('/api/accounts').send(mockAccount);
+    expect(saveRes.status).toBe(200);
+
+    // 修改访问密码后重新加载模块，验证不会锁死账号库
+    process.env.ACCESS_PASSWORD = 'rotated-password';
+    vi.resetModules();
+    const reloadedApp = await createApp();
+
+    const listRes = await request(reloadedApp).get('/api/accounts');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body).toHaveLength(1);
+    expect(listRes.body[0].email).toBe(mockAccount.email);
+  });
+
+  it('migrates legacy vault encrypted with ACCESS_PASSWORD to an independent key file', async () => {
+    process.env.ACCESS_PASSWORD = 'legacy-password';
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const key = pbkdf2Sync('legacy-password', salt, 210_000, 32, 'sha256');
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([
+      cipher.update(Buffer.from(JSON.stringify([mockAccount]), 'utf-8')),
+      cipher.final(),
+    ]);
+    fs.writeFileSync(
+      path.join(dataDir, 'account-vault.enc'),
+      JSON.stringify({
+        version: 1,
+        kdf: 'pbkdf2-sha256',
+        iterations: 210_000,
+        salt: salt.toString('base64'),
+        iv: iv.toString('base64'),
+        tag: cipher.getAuthTag().toString('base64'),
+        ciphertext: ciphertext.toString('base64'),
+      }),
+      { mode: 0o600 },
+    );
+
+    const app = await createApp();
+    const firstRes = await request(app).get('/api/accounts');
+    expect(firstRes.status).toBe(200);
+    expect(firstRes.body).toHaveLength(1);
+    expect(fs.existsSync(path.join(dataDir, '.account-vault-key'))).toBe(true);
+
+    // 迁移完成后再次修改访问密码，仍然可以正常解密
+    process.env.ACCESS_PASSWORD = 'new-password-after-migration';
+    vi.resetModules();
+    const reloadedApp = await createApp();
+    const secondRes = await request(reloadedApp).get('/api/accounts');
+    expect(secondRes.status).toBe(200);
+    expect(secondRes.body).toHaveLength(1);
+    expect(secondRes.body[0].email).toBe(mockAccount.email);
   });
 });

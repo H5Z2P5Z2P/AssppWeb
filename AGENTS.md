@@ -130,7 +130,7 @@ The backend proxies the bag endpoint via `GET /api/bag?guid=<deviceId>` using No
 - ESM modules (`"type": "module"` in package.json)
 - `tsx` for development, `tsc` for production build
 - Account API stores shared account records encrypted at rest in `DATA_DIR/account-vault.enc`
-- `ACCOUNT_VAULT_KEY` should be a stable random secret distinct from `ACCESS_PASSWORD`; if omitted, the backend falls back to `ACCESS_PASSWORD`, then to a generated local key.
+- `ACCOUNT_VAULT_KEY` should be a stable random secret distinct from `ACCESS_PASSWORD`; if omitted, the backend uses an independent generated local key in `DATA_DIR/.account-vault-key` (and automatically migrates legacy vaults previously encrypted with `ACCESS_PASSWORD`).
 - SINF injector also handles optional `iTunesMetadata.plist` injection at IPA root
 - Bag proxy for `init.itunes.apple.com`
 

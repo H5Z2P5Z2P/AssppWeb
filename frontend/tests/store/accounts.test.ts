@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openDB } from 'idb';
 import { deleteLegacyAccountsDatabase, useAccountsStore } from '../../src/store/accounts';
+import { useToastStore } from '../../src/store/toast';
 import type { Account } from '../../src/types';
 
 const mockAccount: Account = {
@@ -23,7 +24,8 @@ describe('store/accounts', () => {
     serverAccounts = [];
     localStorage.clear();
     localStorage.setItem('asspp-server-accounts-migrated', 'true');
-    useAccountsStore.setState({ accounts: [], loading: false });
+    useAccountsStore.setState({ accounts: [], loading: false, error: null });
+    useToastStore.setState({ toasts: [] });
 
     vi.stubGlobal(
       'fetch',
@@ -167,6 +169,41 @@ describe('store/accounts', () => {
     expect(useAccountsStore.getState().accounts).toHaveLength(0);
     expect(localStorage.getItem('asspp-legacy-accounts-db-deleted')).toBe('true');
     await expectLegacyAccountsDatabaseEmpty();
+  });
+
+  it('should deduplicate concurrent loadAccounts calls during migration', async () => {
+    localStorage.clear();
+    await seedLegacyAccount(mockAccount);
+
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockClear();
+
+    await Promise.all([useAccountsStore.getState().loadAccounts(), useAccountsStore.getState().loadAccounts()]);
+
+    const getCalls = fetchMock.mock.calls.filter(
+      ([input, init]) => String(input) === '/api/accounts' && (!init?.method || init.method === 'GET'),
+    );
+    const postCalls = fetchMock.mock.calls.filter(
+      ([input, init]) => String(input) === '/api/accounts' && init?.method === 'POST',
+    );
+    expect(getCalls).toHaveLength(1);
+    expect(postCalls).toHaveLength(1);
+    expect(useAccountsStore.getState().accounts).toHaveLength(1);
+  });
+
+  it('should surface errors when loading accounts fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ error: 'Unable to read account vault' }, 500)),
+    );
+
+    await useAccountsStore.getState().loadAccounts();
+
+    expect(useAccountsStore.getState().loading).toBe(false);
+    expect(useAccountsStore.getState().error).toBe('Unable to read account vault');
+    expect(
+      useToastStore.getState().toasts.some((t) => t.type === 'error' && t.message === 'Unable to read account vault'),
+    ).toBe(true);
   });
 });
 
