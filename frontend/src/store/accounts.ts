@@ -51,30 +51,21 @@ export const useAccountsStore = create<AccountsState>((set, get) => ({
   addAccount: async (account: Account) => {
     const saved = await accountsApi.saveAccount(account);
     set({
-      accounts: [
-        ...get().accounts.filter(
-          (a) => a.email.toLowerCase() !== saved.email.toLowerCase(),
-        ),
-        saved,
-      ],
+      accounts: [...get().accounts.filter((a) => a.email.toLowerCase() !== saved.email.toLowerCase()), saved],
     });
   },
 
   removeAccount: async (email: string) => {
     await accountsApi.deleteAccount(email);
     set({
-      accounts: get().accounts.filter(
-        (a) => a.email.toLowerCase() !== email.toLowerCase(),
-      ),
+      accounts: get().accounts.filter((a) => a.email.toLowerCase() !== email.toLowerCase()),
     });
   },
 
   updateAccount: async (account: Account) => {
     const saved = await accountsApi.saveAccount(account);
     set({
-      accounts: get().accounts.map((a) =>
-        a.email.toLowerCase() === saved.email.toLowerCase() ? saved : a,
-      ),
+      accounts: get().accounts.map((a) => (a.email.toLowerCase() === saved.email.toLowerCase() ? saved : a)),
     });
   },
 
@@ -126,9 +117,7 @@ async function migrateLegacyAccounts(serverAccounts: Account[]) {
     return serverAccounts;
   }
 
-  const knownEmails = new Set(
-    serverAccounts.map((account) => account.email.toLowerCase()),
-  );
+  const knownEmails = new Set(serverAccounts.map((account) => account.email.toLowerCase()));
   const merged = [...serverAccounts];
 
   for (const legacyAccount of legacyAccounts) {

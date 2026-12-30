@@ -108,9 +108,7 @@ describe('Accounts Route', () => {
     expect(deleteRes.status).toBe(204);
 
     const afterDeleteRes = await request(app).get('/api/accounts');
-    expect(afterDeleteRes.body.map((account: Account) => account.email)).toEqual([
-      'other@example.com',
-    ]);
+    expect(afterDeleteRes.body.map((account: Account) => account.email)).toEqual(['other@example.com']);
 
     const clearRes = await request(app).delete('/api/accounts');
     expect(clearRes.status).toBe(204);
@@ -162,11 +160,7 @@ describe('Accounts Route', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(fs.existsSync(plaintextPath)).toBe(false);
-    expect(
-      fs
-        .readdirSync(dataDir)
-        .some((file) => file.startsWith('accounts.json')),
-    ).toBe(false);
+    expect(fs.readdirSync(dataDir).some((file) => file.startsWith('accounts.json'))).toBe(false);
     expect(fs.existsSync(path.join(dataDir, 'account-vault.enc'))).toBe(true);
   });
 });

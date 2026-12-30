@@ -1,11 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import {
-  createCipheriv,
-  createDecipheriv,
-  pbkdf2Sync,
-  randomBytes,
-} from 'crypto';
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'crypto';
 import { config } from '../config.js';
 import type { Account, Cookie } from '../types/index.js';
 
@@ -48,10 +43,7 @@ function normalizeCookie(value: unknown): Cookie | null {
     value: cookieValue,
     path: readString(value.path) || '/',
     domain: readString(value.domain) || undefined,
-    expiresAt:
-      typeof value.expiresAt === 'number' && Number.isFinite(value.expiresAt)
-        ? value.expiresAt
-        : undefined,
+    expiresAt: typeof value.expiresAt === 'number' && Number.isFinite(value.expiresAt) ? value.expiresAt : undefined,
     httpOnly: Boolean(value.httpOnly),
     secure: Boolean(value.secure),
   };
@@ -68,9 +60,7 @@ function normalizeAccount(value: unknown): Account {
   }
 
   const cookies = Array.isArray(value.cookies)
-    ? value.cookies
-        .map((cookie) => normalizeCookie(cookie))
-        .filter((cookie): cookie is Cookie => cookie !== null)
+    ? value.cookies.map((cookie) => normalizeCookie(cookie)).filter((cookie): cookie is Cookie => cookie !== null)
     : [];
 
   return {
@@ -89,11 +79,11 @@ function normalizeAccount(value: unknown): Account {
 }
 
 function sortAccounts(accounts: Account[]): Account[] {
-  return accounts
-    .slice()
-    .sort((a, b) => a.email.localeCompare(b.email, undefined, {
+  return accounts.slice().sort((a, b) =>
+    a.email.localeCompare(b.email, undefined, {
       sensitivity: 'base',
-    }));
+    }),
+  );
 }
 
 function normalizeAccounts(value: unknown): Account[] {
@@ -148,10 +138,7 @@ function readEncryptedVault(): Account[] {
   const decipher = createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(tag);
 
-  const decrypted = Buffer.concat([
-    decipher.update(ciphertext),
-    decipher.final(),
-  ]);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 
   return normalizeAccounts(JSON.parse(decrypted.toString('utf-8')));
 }
@@ -217,9 +204,7 @@ export function saveAccount(accountInput: unknown): Account {
   const account = normalizeAccount(accountInput);
   const accounts = listAccounts();
   const next = [
-    ...accounts.filter(
-      (existing) => existing.email.toLowerCase() !== account.email.toLowerCase(),
-    ),
+    ...accounts.filter((existing) => existing.email.toLowerCase() !== account.email.toLowerCase()),
     account,
   ];
   writeEncryptedVault(next);
@@ -231,9 +216,7 @@ export function deleteAccount(email: string): boolean {
   if (!normalizedEmail) return false;
 
   const accounts = listAccounts();
-  const next = accounts.filter(
-    (account) => account.email.toLowerCase() !== normalizedEmail,
-  );
+  const next = accounts.filter((account) => account.email.toLowerCase() !== normalizedEmail);
   if (next.length === accounts.length) return false;
 
   writeEncryptedVault(next);

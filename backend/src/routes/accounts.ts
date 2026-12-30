@@ -1,18 +1,12 @@
 import { Router, Request, Response } from 'express';
-import {
-  clearAccounts,
-  deleteAccount,
-  listAccounts,
-  saveAccount,
-} from '../services/accountStore.js';
+import { clearAccounts, deleteAccount, listAccounts, saveAccount } from '../services/accountStore.js';
 
 const router = Router();
 
 function isValidationError(error: unknown): boolean {
   return (
     error instanceof Error &&
-    (error.message === 'Account must be an object' ||
-      error.message === 'Account email is required')
+    (error.message === 'Account must be an object' || error.message === 'Account email is required')
   );
 }
 

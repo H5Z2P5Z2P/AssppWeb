@@ -8,11 +8,21 @@ A web-based tool for acquiring and installing iOS apps outside the App Store. Au
 
 AssppWeb stores Apple account records on the server so every browser sees the same accounts after signing in to the system. Apple protocol requests still run from the browser through libcurl.js and Wisp, but saved account credentials, cookies, tokens, DSIDs, device identifiers, and pod routing data are encrypted at rest in `DATA_DIR/account-vault.enc`.
 
-> **Important Security Notice:** Protect the web UI with `ACCESS_PASSWORD` and run only trusted instances. Account records are encrypted on disk, but the running server can decrypt them for authenticated users, so anyone with system access or valid API access can still read saved account records.
+Authentication uses a fresh browser-side SAP exchange and signs the exact request body with `X-Apple-ActionSignature`. Verification-code submissions reuse the same in-memory session. The direct algorithm is ported from ApplePackage and includes no Apple executable or private framework.
+
+> **⚠️ Important Security Notice:** Protect the web UI with `ACCESS_PASSWORD` and run only trusted instances. Account records are encrypted on disk, but the running server can decrypt them for authenticated users, so anyone with system access or valid API access can still read saved account records. There are no official Asspp Web instances — **do not blindly trust public instances**. We strongly recommend self-hosting your own instance and verifying the SSL certificate.
 
 **恳请所有转发项目的博主对自己的受众进行网络安全技术科普。要有哪个不拎清的大头儿子搞出事情来都够我们喝一壶的。**
 
 ## Quick Start
+
+To test your local working tree with OrbStack or Docker:
+
+```bash
+docker compose -f compose.yml -f compose.local.yml up --build -d
+```
+
+Open <http://localhost:8080>. The local override builds the source and binds only to your computer's loopback interface.
 
 ### Deploy to Cloudflare
 
@@ -65,17 +75,17 @@ docker compose up -d
 
 **Environment Variables**
 
-| Variable                                    | Default         | Description                                                                                 |
-| ------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------- |
-| `PORT`                                      | `8080`          | Server listen port                                                                          |
-| `DATA_DIR`                                  | `./data`        | Directory for storing server account data and compiled IPAs                                  |
-| `PUBLIC_BASE_URL`                           | _(auto-detect)_ | Public URL for generating install manifests (e.g. `https://asspp.example.com`)              |
-| `UNSAFE_DANGEROUSLY_DISABLE_HTTPS_REDIRECT` | `false`         | Disable HTTPS redirect (see warning below)                                                  |
-| `AUTO_CLEANUP_DAYS`                         | `0`             | Automatically delete cached IPA files older than specified days (0 to disable)              |
-| `AUTO_CLEANUP_MAX_MB`                       | `0`             | Automatically delete oldest cached IPA files when size exceeds this MB limit (0 to disable) |
-| `MAX_DOWNLOAD_MB`                           | `0`             | Reject downloads exceeding this size in MB to prevent out-of-memory errors (0 to disable)   |
-| `DOWNLOAD_THREADS`                          | `8`             | Number of parallel threads for IPA downloads (1–32)                                         |
-| `ACCESS_PASSWORD`                           | _(none)_        | Require a password to access the web UI and API (empty to disable)                          |
+| Variable                                    | Default         | Description                                                                                          |
+| ------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------- |
+| `PORT`                                      | `8080`          | Server listen port                                                                                   |
+| `DATA_DIR`                                  | `./data`        | Directory for storing server account data and compiled IPAs                                          |
+| `PUBLIC_BASE_URL`                           | _(auto-detect)_ | Public URL for generating install manifests (e.g. `https://asspp.example.com`)                       |
+| `UNSAFE_DANGEROUSLY_DISABLE_HTTPS_REDIRECT` | `false`         | Disable HTTPS redirect (see warning below)                                                           |
+| `AUTO_CLEANUP_DAYS`                         | `0`             | Automatically delete cached IPA files older than specified days (0 to disable)                       |
+| `AUTO_CLEANUP_MAX_MB`                       | `0`             | Automatically delete oldest cached IPA files when size exceeds this MB limit (0 to disable)          |
+| `MAX_DOWNLOAD_MB`                           | `0`             | Reject downloads exceeding this size in MB to prevent out-of-memory errors (0 to disable)            |
+| `DOWNLOAD_THREADS`                          | `8`             | Number of parallel threads for IPA downloads (1–32)                                                  |
+| `ACCESS_PASSWORD`                           | _(none)_        | Require a password to access the web UI and API (empty to disable)                                   |
 | `ACCOUNT_VAULT_KEY`                         | _(auto)_        | Encryption secret for `account-vault.enc`; set a stable random value separate from `ACCESS_PASSWORD` |
 
 **Reverse Proxy (Required for Install Apps on iOS)**
@@ -117,3 +127,5 @@ For friends who helped with testing and feedback:
 
 - [@lbr77](https://github.com/lbr77)
 - [@akinazuki](https://github.com/akinazuki)
+
+<img src="./Artworks/fable5.jpg" alt="Fable 5 Verified" width="240">

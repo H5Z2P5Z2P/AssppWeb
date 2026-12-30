@@ -1,18 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { useDownloadsStore } from "../store/downloads";
-import { useAccounts } from "./useAccounts";
-import { accountHash } from "../utils/account";
+import { useEffect, useRef, useState } from 'react';
+import { useDownloadsStore } from '../store/downloads';
+import { useAccounts } from './useAccounts';
+import { accountHash } from '../utils/account';
 
 export function useDownloads() {
-  const {
-    tasks,
-    loading,
-    fetchTasks,
-    startDownload,
-    pauseDownload,
-    resumeDownload,
-    deleteDownload,
-  } = useDownloadsStore();
+  const { tasks, loading, fetchTasks, startDownload, pauseDownload, resumeDownload, deleteDownload } =
+    useDownloadsStore();
   const { accounts } = useAccounts();
   const hashesRef = useRef<string | null>(null);
   const [hashToEmail, setHashToEmail] = useState<Record<string, string>>({});
@@ -30,7 +23,7 @@ export function useDownloads() {
       }
       setHashToEmail(map);
 
-      const key = hashes.slice().sort().join(",");
+      const key = hashes.slice().sort().join(',');
       if (cancelled) return;
       if (key === hashesRef.current) return;
       hashesRef.current = key;

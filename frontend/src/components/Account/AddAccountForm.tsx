@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
-import PageContainer from "../Layout/PageContainer";
-import Spinner from "../common/Spinner";
-import { useAccounts } from "../../hooks/useAccounts";
-import { useToastStore } from "../../store/toast";
-import { authenticate, AuthenticationError } from "../../apple/authenticate";
-import { generateDeviceId } from "../../apple/config";
-import { getErrorMessage } from "../../utils/error";
+import { useState, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import PageContainer from '../Layout/PageContainer';
+import Spinner from '../common/Spinner';
+import { useAccounts } from '../../hooks/useAccounts';
+import { useToastStore } from '../../store/toast';
+import { Authenticator, AuthenticationError } from '../../apple/authenticate';
+import { getErrorMessage } from '../../utils/error';
+import { generateDeviceId } from '../../apple/config';
+import type { AuthRetry } from '../../apple/authenticate';
 
 export default function AddAccountForm() {
   const navigate = useNavigate();
@@ -15,57 +16,56 @@ export default function AddAccountForm() {
   const { t } = useTranslation();
   const addToast = useToastStore((s) => s.addToast);
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [deviceId, setDeviceId] = useState(() => generateDeviceId());
   const [needsCode, setNeedsCode] = useState(false);
+  const authenticator = useRef<Authenticator | null>(null);
   const [loading, setLoading] = useState(false);
+  const [retry, setRetry] = useState<AuthRetry | null>(null);
+  const inputClassName =
+    'block min-h-11 w-full min-w-0 max-w-full rounded-xl border-0 bg-gray-100 px-3 py-2 text-base text-gray-900 focus:ring-2 focus:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-gray-800 dark:text-white';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
 
     try {
-      const cleanedDeviceId = deviceId.replace(/[: ]/g, "");
+      const cleanedDeviceId = deviceId.replace(/[: ]/g, '');
       setDeviceId(cleanedDeviceId);
 
-      const account = await authenticate(
+      if (!needsCode || !authenticator.current) authenticator.current = new Authenticator(cleanedDeviceId);
+      const account = await authenticator.current.authenticate(
         email,
         password,
         needsCode && code ? code : undefined,
-        undefined,
-        cleanedDeviceId,
+        setRetry,
       );
       await addAccount(account);
-      addToast(t("accounts.addForm.addSuccess"), "success");
-      navigate("/accounts");
+      addToast(t('accounts.addForm.addSuccess'), 'success');
+      navigate('/accounts');
     } catch (err) {
       if (err instanceof AuthenticationError && err.codeRequired) {
         setNeedsCode(true);
-        addToast(err.message, "error");
+        addToast(err.message, 'error');
       } else {
-        addToast(
-          getErrorMessage(err, t("accounts.addForm.authFailed")),
-          "error",
-        );
+        addToast(getErrorMessage(err, t('accounts.addForm.authFailed')), 'error');
       }
     } finally {
+      setRetry(null);
       setLoading(false);
     }
   }
 
   return (
-    <PageContainer title={t("accounts.addForm.title")}>
-      <div>
+    <PageContainer title={t('accounts.addForm.title')}>
+      <div className="max-w-2xl">
         <form onSubmit={handleSubmit} className="space-y-6">
-          <section className="bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-800 p-6 space-y-4">
+          <section className="space-y-5 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 dark:bg-gray-900 dark:ring-white/10 sm:p-6">
             <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-              >
-                {t("accounts.addForm.email")}
+              <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {t('accounts.addForm.email')}
               </label>
               <input
                 id="email"
@@ -74,17 +74,14 @@ export default function AddAccountForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading}
-                placeholder={t("accounts.addForm.emailPlaceholder")}
-                className="block w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 dark:disabled:bg-gray-800/50 disabled:text-gray-500 transition-colors"
+                placeholder={t('accounts.addForm.emailPlaceholder')}
+                className={inputClassName}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-              >
-                {t("accounts.addForm.password")}
+              <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {t('accounts.addForm.password')}
               </label>
               <input
                 id="password"
@@ -93,18 +90,15 @@ export default function AddAccountForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
-                className="block w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 dark:disabled:bg-gray-800/50 disabled:text-gray-500 transition-colors"
+                className={inputClassName}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="deviceId"
-                className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-              >
-                {t("accounts.addForm.deviceId")}
+              <label htmlFor="deviceId" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                {t('accounts.addForm.deviceId')}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
                 <input
                   id="deviceId"
                   type="text"
@@ -112,29 +106,24 @@ export default function AddAccountForm() {
                   value={deviceId}
                   onChange={(e) => setDeviceId(e.target.value)}
                   disabled={loading || needsCode}
-                  className="block flex-1 min-w-0 h-[42px] rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-white font-mono focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 dark:disabled:bg-gray-800/50 disabled:text-gray-500 transition-colors"
+                  className={`${inputClassName} min-w-0 flex-1 font-mono`}
                 />
                 <button
                   type="button"
                   onClick={() => setDeviceId(generateDeviceId())}
                   disabled={loading || needsCode}
-                  className="h-[42px] px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap flex-shrink-0"
+                  className="min-h-11 w-full shrink-0 whitespace-normal rounded-full bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-600 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:whitespace-nowrap dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                 >
-                  {t("accounts.addForm.randomize")}
+                  {t('accounts.addForm.randomize')}
                 </button>
               </div>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {t("accounts.addForm.deviceIdHelp")}
-              </p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('accounts.addForm.deviceIdHelp')}</p>
             </div>
 
             {needsCode && (
               <div>
-                <label
-                  htmlFor="code"
-                  className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-                >
-                  {t("accounts.addForm.code")}
+                <label htmlFor="code" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  {t('accounts.addForm.code')}
                 </label>
                 <input
                   id="code"
@@ -145,37 +134,43 @@ export default function AddAccountForm() {
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   disabled={loading}
-                  placeholder={t("accounts.addForm.codePlaceholder")}
-                  className="block w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50 dark:disabled:bg-gray-800/50 disabled:text-gray-500 transition-colors"
+                  placeholder={t('accounts.addForm.codePlaceholder')}
+                  className={inputClassName}
                   autoFocus
                 />
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {t("accounts.addForm.codeHelp")}
-                </p>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('accounts.addForm.codeHelp')}</p>
               </div>
             )}
           </section>
 
-          <div className="flex items-center gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center">
             <button
               type="submit"
               disabled={loading}
-              className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading && <Spinner />}
-              {needsCode
-                ? t("accounts.addForm.verify")
-                : t("accounts.addForm.signIn")}
+              {needsCode ? t('accounts.addForm.verify') : t('accounts.addForm.signIn')}
             </button>
             <button
               type="button"
-              onClick={() => navigate("/accounts")}
+              onClick={() => navigate('/accounts')}
               disabled={loading}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+              className="min-h-11 rounded-full bg-gray-200 px-6 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-300 disabled:opacity-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
             >
-              {t("accounts.addForm.cancel")}
+              {t('accounts.addForm.cancel')}
             </button>
           </div>
+          {retry && (
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              {t('accounts.addForm.retrying', {
+                status: retry.status,
+                seconds: Math.round(retry.delayMs / 1000),
+                attempt: retry.attempt,
+                attempts: retry.attempts,
+              })}
+            </p>
+          )}
         </form>
       </div>
     </PageContainer>
